@@ -1,1 +1,6 @@
 .venv/
+.env
+__pycache__/
+bot_tg/data/
+bot_tg/app/audio_files/
+bot_tg/app/outputs/

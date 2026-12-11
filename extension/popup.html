@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>ELIZAR</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>ELIZAR</h1>
+  <section id="permission" hidden>
+    <p>Разрешите микрофон, если хотите записывать свой голос вместе со звуком вкладки.</p>
+    <button id="allowMic">Разрешить микрофон</button>
+  </section>
+  <main id="controls">
+    <details>
+      <summary>Подключение</summary>
+      <label for="token">Локальный токен ELIZAR</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false">
+      <button id="save">Сохранить токен</button>
+    </details>
+    <p id="state"></p>
+    <div id="options">
+      <label><input id="mic" type="checkbox"> Добавить микрофон</label>
+      <label><input id="localOnly" type="checkbox"> Только локальная расшифровка</label>
+      <button id="start">Начать запись</button>
+    </div>
+    <button id="stop" hidden>Остановить запись</button>
+    <div id="pending" hidden>
+      <button id="upload">Отправить в ELIZAR</button>
+      <button id="download">Скачать WebM</button>
+      <button id="discard">Удалить запись</button>
+    </div>
+    <label id="fileLabel">Импортировать готовую запись <input id="file" type="file" accept="audio/*,video/*,.webm,.m4a,.mp4"></label>
+    <p id="task"></p>
+    <button id="status" hidden>Обновить статус</button>
+    <button id="retry" hidden>Повторить обработку</button>
+  </main>
+  <p id="message" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

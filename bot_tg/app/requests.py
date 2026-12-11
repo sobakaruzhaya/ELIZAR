@@ -1,119 +1,120 @@
-from config import backend_api_url
-import requests
-import aiohttp
-import logging
+"""Queries shared by the Telegram bot and local import API."""
+
+from asyncio import to_thread
+from pathlib import Path
+
 import psycopg2
-from typing import List, Dict, Optional
-from config import engine_url
 
-logger = logging.getLogger(__name__)
+import config
+
+PROCESSING = 1
+READY = 2
+TRANSCRIPT_READY = 3
+FAILED = 4
+LOCAL_READY = 5
 
 
-async def init_user(tg_id: int, username: str, fullname: str, status: int, tasks: int):
-    conn = (psycopg2.connect(engine_url))
-    cur = conn.cursor()
-    cur.execute('''
-       INSERT INTO users (tg_id, username, password, status, tasks) VALUES (%s, %s, %s, %s, %s)
-    ''', (tg_id, username, fullname, status, tasks))
-    conn.commit()
-    conn.close()
-
-async def add_task(tg_id: int, audio_path: str):
-    conn = (psycopg2.connect(engine_url))
-    cur = conn.cursor()
-    cur.execute("""INSERT INTO tasks (tg_id, audio_path, status) VALUES(%s, %s, %s)""", (tg_id, audio_path, 1))
-    conn.commit()
-    conn.close()      
-
-async def get_user(tg_id: int):
-    conn = psycopg2.connect(database="postgres", user="postgres", password="mypassword", host="db", port="5432")
-    print("successfully connected")
-    cur = conn.cursor()
-    cur.execute('''SELECT * FROM users WHERE tg_id=%s''', (tg_id,))
-    user = cur.fetchone()
+def _query(sql, params=(), fetch=None):
+    if not config.DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is required")
+    connection = psycopg2.connect(config.DATABASE_URL, connect_timeout=5)
     try:
-        data = {
-             
-                "tg_id": user[1],
-                "username": user[2],
-                "password": user[3],
-                "status": user[4],
-                "tasks": user[5],
-                "id": user[0]
-            
-            }
-        return data
-    except TypeError:
-        return {}
-async def get_otchets(tg_id: int) -> List[Dict[str, Optional[str]]]:
-    conn = psycopg2.connect(database="postgres", user="postgres", password="mypassword", host="db", port="5432")
-    print("successfully connected")
-    cur = conn.cursor()
-    cur.execute('''SELECT * FROM tasks WHERE tg_id=%s''', (tg_id,))
-    otchets = cur.fetchall()
-    data = []
-    
-    for otchet in otchets:
-        data.append({
-            "id": otchet[0],
-            "tg_id": otchet[1],
-            "yandexgpt_text": otchet[2],
-            "audio_path": otchet[3],
-            "output_csv_path": otchet[4],
-            "otchet_docx_path": otchet[5],
-            "otchet_pdf_path": otchet[6],
-            "transcript_docx_path": otchet[7],
-            "status": otchet[8]
-        })
-    
-    return data
-
-async def get_last_task_id(tg_id: int):
-    conn = psycopg2.connect(database="postgres", user="postgres", password="mypassword", host="db", port="5432")
-    print("successfully connected")
-    cur = conn.cursor()
-    cur.execute('''SELECT * FROM tasks WHERE tg_id=%s ORDER BY id DESC LIMIT 1''', (tg_id,))
-    last_task = cur.fetchone()
-    return last_task[0]
+        with connection, connection.cursor() as cursor:
+            cursor.execute(sql, params)
+            if fetch == "one":
+                return cursor.fetchone()
+            if fetch == "all":
+                return cursor.fetchall()
+    finally:
+        connection.close()
 
 
-async def add_output_csv_path(id:int, filename:str):
-    conn = (psycopg2.connect(engine_url))
-    cur = conn.cursor()
-    cur.execute('''UPDATE tasks SET output_csv_path=%s, statatus=2 WHERE id=%s''', (filename, id))
-    conn.commit()
-    conn.close()  
-async def add_all_to_task(id: int, yandexgpt_text:str, output_csv_path:str, otchet_docx_path:str, otchet_pdf_path:str, transcript_docx_path:str, status:int):
-    conn = (psycopg2.connect("postgresql://postgres:mypassword@db/postgres"))
-    cur = conn.cursor()
-    cur.execute('''UPDATE tasks SET yandexgpt_text=%s, output_csv_path=%s, otchet_docx_path=%s, otchet_pdf_path=%s, transcript_docx_path=%s, status=%s WHERE id=%s''', (yandexgpt_text, output_csv_path, otchet_docx_path, otchet_pdf_path, transcript_docx_path, status, id))
-    conn.commit()
-    conn.close()  
+async def init_user(tg_id, username, password, status, tasks):
+    await to_thread(
+        _query,
+        """INSERT INTO users (tg_id, username, password, status, tasks)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (tg_id, username, password, status, tasks),
+    )
 
-async def get_otchet_from_id(id: int):
-    conn = psycopg2.connect(database="postgres", user="postgres", password="mypassword", host="db", port="5432")
-    print("successfully connected")
-    cur = conn.cursor()
-    cur.execute('''SELECT * FROM tasks WHERE id=%s''', (id,))
-    otchet = cur.fetchone()
-    return otchet
 
-async def post_file(filename):
-    params={"file": filename}
-    async with aiohttp.ClientSession() as session:
-        async with session.post(f"{backend_api_url}/file/upload-file", params=params) as res:
-            if res.status == 200:
-                return res.json()
-            else:
-                logger.warning((await res.json())['detail'])   
-                return None
-            
+async def get_user(tg_id):
+    row = await to_thread(
+        _query,
+        "SELECT username, password FROM users WHERE tg_id=%s ORDER BY id LIMIT 1",
+        (tg_id,), "one",
+    )
+    return {"username": row[0], "password": row[1]} if row else {}
 
-async def get_file(filename):
-    params = {"filename": filename}
-    async with aiohttp.ClientSession() as session:
-        async with session.get(f"{backend_api_url}/file/download", params=params) as res:
-            if res.status == 200:
-                return True
-            else:
-                return False
+
+async def add_task(tg_id, audio_path):
+    row = await to_thread(
+        _query,
+        "INSERT INTO tasks (tg_id, audio_path, status) VALUES (%s, %s, %s) RETURNING id",
+        (tg_id, str(audio_path), PROCESSING), "one",
+    )
+    return row[0]
+
+
+async def find_import(tg_id, audio_path):
+    row = await to_thread(
+        _query, "SELECT id FROM tasks WHERE tg_id=%s AND audio_path=%s ORDER BY id LIMIT 1",
+        (tg_id, str(audio_path)), "one",
+    )
+    return row[0] if row else None
+
+
+async def get_otchets(tg_id):
+    rows = await to_thread(
+        _query, "SELECT id, audio_path FROM tasks WHERE tg_id=%s ORDER BY id DESC",
+        (tg_id,), "all",
+    )
+    return [{"id": row[0], "audio_path": row[1]} for row in rows]
+
+
+async def get_otchet_from_id(task_id, tg_id):
+    return await to_thread(
+        _query, "SELECT * FROM tasks WHERE id=%s AND tg_id=%s", (task_id, tg_id), "one",
+    )
+
+
+async def claim_retry(task_id, tg_id):
+    row = await to_thread(
+        _query, "UPDATE tasks SET status=%s WHERE id=%s AND tg_id=%s AND status IN (%s, %s) RETURNING id",
+        (PROCESSING, task_id, tg_id, TRANSCRIPT_READY, FAILED), "one",
+    )
+    return row is not None
+
+
+async def recover_interrupted():
+    await to_thread(
+        _query,
+        """UPDATE tasks SET status=CASE WHEN output_csv_path IS NULL THEN %s ELSE %s END
+           WHERE status=%s""",
+        (FAILED, TRANSCRIPT_READY, PROCESSING),
+    )
+
+
+async def save_transcript(task_id, csv_path, docx_path):
+    await to_thread(
+        _query, "UPDATE tasks SET output_csv_path=%s, transcript_docx_path=%s WHERE id=%s",
+        (str(csv_path), str(docx_path), task_id),
+    )
+
+
+async def save_protocol(task_id, text, docx_path, pdf_path):
+    await to_thread(
+        _query,
+        """UPDATE tasks SET yandexgpt_text=%s, otchet_docx_path=%s, otchet_pdf_path=%s,
+           status=%s WHERE id=%s""",
+        (text, str(docx_path), str(pdf_path), READY, task_id),
+    )
+
+
+async def set_status(task_id, status):
+    await to_thread(_query, "UPDATE tasks SET status=%s WHERE id=%s", (status, task_id))
+
+
+def stored_path(value):
+    path = Path(value)
+    return path if path.is_absolute() else config.BOT_DIR / path

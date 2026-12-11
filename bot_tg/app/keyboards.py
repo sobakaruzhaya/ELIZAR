@@ -1,23 +1,44 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-def reg_kb(tg_id) -> InlineKeyboardMarkup:
-    but = InlineKeyboardButton(text="Перейти в профиль 🙎‍♂️", callback_data=f"profile {tg_id}")
-    return InlineKeyboardMarkup(inline_keyboard=[[but]])
-
-def profile_kb() -> InlineKeyboardMarkup:
-    but = InlineKeyboardButton(text="Загрузить запись переговоров✅", callback_data="download")
-    but2 = InlineKeyboardButton(text="Посмотреть отчеты📊", callback_data="otchets")
-    return InlineKeyboardMarkup(inline_keyboard=[[but], [but2]])
+PAGE_SIZE = 8
 
 
-def otchet_kb(user_otchets) -> InlineKeyboardMarkup:
-    buttons = []
-    for i in range(len(user_otchets)):
-        buttons.append([InlineKeyboardButton(text=f"Совещание {user_otchets[i]['id']}", callback_data=f"idotchet_{user_otchets[i]['id']}")])
-    markup = InlineKeyboardMarkup(inline_keyboard=buttons)
-    return markup
-def otchet_about_kb(otchet_id) -> InlineKeyboardMarkup:
-    but = InlineKeyboardButton(text="Скачать протокол docx🔭", callback_data=f"protocol_download_{otchet_id}")
-    but2 = InlineKeyboardButton(text="Скачать протокол pdf", callback_data=f"protocol_download_pdf_{otchet_id}")
-    but3 = InlineKeyboardButton(text="Скачать транскрипцию", callback_data=f"transcript_download_{otchet_id}")
-    return InlineKeyboardMarkup(inline_keyboard=[[but, but2], [but3]])
+def button(text, action):
+    return InlineKeyboardButton(text=text, callback_data=action)
+
+
+def markup(*rows):
+    return InlineKeyboardMarkup(inline_keyboard=[list(row) for row in rows])
+
+
+def menu_kb():
+    return markup((button("Отправить запись", "download"), button("Мои встречи", "otchets")),
+                  (button("Расшифровать без протокола", "download_local"),),
+                  (button("Последняя встреча", "latest"), button("Как это работает", "help")))
+
+
+def home_kb():
+    return markup((button("В меню", "profile"),))
+
+
+def upload_kb(local_only):
+    other_mode = (button("Составить протокол", "download") if local_only
+                  else button("Только расшифровка", "download_local"))
+    return markup((other_mode,), (button("В меню", "profile"),))
+
+
+def reports_kb(reports, page):
+    last_page = max(0, (len(reports) - 1) // PAGE_SIZE)
+    page = min(max(page, 0), last_page)
+    start = page * PAGE_SIZE
+    rows = [(button(f"Встреча №{report['id']}", f"idotchet_{report['id']}"),)
+            for report in reports[start:start + PAGE_SIZE]]
+    pages = []
+    if page:
+        pages.append(button("‹ Назад", f"otchets:{page - 1}"))
+    if page < last_page:
+        pages.append(button("Дальше ›", f"otchets:{page + 1}"))
+    if pages:
+        rows.append(tuple(pages))
+    rows.append((button("В меню", "profile"),))
+    return markup(*rows)

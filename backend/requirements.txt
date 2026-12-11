@@ -5,3 +5,4 @@ psycopg2-binary
 typer
 uvicorn
 python-multipart
+python-dotenv>=1,<2

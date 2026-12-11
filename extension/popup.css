@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+body { width: 320px; margin: 0; padding: 16px; box-sizing: border-box; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+p { margin: 8px 0; }
+label, summary { display: block; margin: 6px 0; }
+button { font: inherit; padding: 5px 9px; margin: 3px 2px 3px 0; cursor: pointer; }
+input[type="password"], input[type="file"] { box-sizing: border-box; max-width: 100%; }
+#message { overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

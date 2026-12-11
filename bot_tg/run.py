@@ -1,66 +1,44 @@
-import logging, asyncio
-from aiogram import Bot, Dispatcher, Router
-from app.handlers import router
-from config import TOKEN
-from aiogram.types import Message, CallbackQuery
-from aiogram.filters import CommandStart, StateFilter
-from aiogram.fsm.context import FSMContext
-from aiogram.enums.content_type import ContentType
-from aiogram.fsm.state import State, StatesGroup
-from app.handlers import userReg
+"""Start the Telegram bot and the loopback import server."""
+
+import asyncio
+import logging
+
+import uvicorn
+
 from app.bot_instance import bot, dp
-
-
-
-
-
-
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-
-bot = bot
-dp =dp
-router1 = Router()
-
-
-    
-
-
-
-
-
-
+from app.handlers import router
+from app.local_api import app
 
 
 async def main():
-    dp.include_routers(router, router1)
-    
-
-    polling = asyncio.create_task(dp.start_polling(bot))
-    
-    await asyncio.gather(polling)
-
-# @router1.callback_query(userReg.sending_file, ContentType.DOCUMENT)
-# async def waiting_file(call: CallbackQuery, state: FSMContext):
-#     try:
-        
-
-#         file_info = await bot.get_file(call.message.document.file_id)
-#         downloaded_file = await bot.download_file(file_info.file_path)
-
-#         src = 'software:/home' + call.message.document.file_name;
-#         async with open(src, 'wb') as new_file:
-#             new_file.write(downloaded_file)
-#         await state.clear()
-#         await call.message.answer("Происходит обработка файла, пожалуйста подождите")
-#     except Exception as e:
-#         bot.reply_to(call.message, e)
-
-if __name__ == '__main__':
+    dp.include_router(router)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="127.0.0.1", port=8765, proxy_headers=False, access_log=False,
+    ))
+    api = asyncio.create_task(server.serve())
     try:
+        while not server.started:
+            if api.done():
+                await api
+                raise RuntimeError("Local import API could not start")
+            await asyncio.sleep(0.05)
+        polling = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+        try:
+            done, _ = await asyncio.wait((api, polling), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            if not polling.done():
+                await dp.stop_polling()
+                await polling
+    finally:
+        server.should_exit = True
+        await api
 
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    try:
         asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        logger.warning('Bot stopped')  
+    except KeyboardInterrupt:
+        pass
